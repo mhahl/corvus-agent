@@ -1,0 +1,71 @@
+%global srcname corvus-agent
+
+Name:           corvus-agent
+Version:        %{?_version:%{_version}}%{!?_version:0.1.0}
+Release:        1%{?dist}
+Summary:        Security-hardened host credential rotation agent for Corvus
+
+License:        MIT
+URL:            https://github.com/corvus/corvus-agent
+Source0:        %{name}-%{version}.tar.gz
+BuildArch:      noarch
+
+BuildRequires:  python3-devel
+BuildRequires:  python3-setuptools
+BuildRequires:  pyproject-rpm-macros
+BuildRequires:  systemd-rpm-macros
+
+Requires:       python3
+%if 0%{?rhel} && 0%{?rhel} < 10
+Requires:       python3-tomli
+%endif
+Requires:       openssh
+Requires:       shadow-utils
+%{?systemd_requires}
+
+%description
+corvus-agent automates periodic rotation of root and local user passwords
+and SSH keys on Linux and FreeBSD hosts, escrowing new credentials to a
+Corvus secrets vault via MachineAccount or Personal Access Tokens.
+
+%prep
+%autosetup -n %{name}-%{version}
+
+%build
+%pyproject_wheel
+
+%install
+%pyproject_install
+%pyproject_save_files corvus_agent
+
+install -d -m 0750 %{buildroot}%{_sysconfdir}/corvus
+install -m 0600 packaging/config.toml.example %{buildroot}%{_sysconfdir}/corvus/config.toml
+
+install -d -m 0700 %{buildroot}%{_sharedstatedir}/corvus-agent
+
+install -d -m 0755 %{buildroot}%{_unitdir}
+install -m 0644 packaging/systemd/corvus-agent.service %{buildroot}%{_unitdir}/corvus-agent.service
+install -m 0644 packaging/systemd/corvus-agent.timer %{buildroot}%{_unitdir}/corvus-agent.timer
+
+%post
+%systemd_post corvus-agent.timer corvus-agent.service
+
+%preun
+%systemd_preun corvus-agent.timer corvus-agent.service
+
+%postun
+%systemd_postun_with_restart corvus-agent.timer
+
+%files -f %{pyproject_files}
+%license LICENSE
+%doc README.md packaging/config.toml.example
+%{_bindir}/corvus-agent
+%dir %attr(0750,root,root) %{_sysconfdir}/corvus
+%config(noreplace) %attr(0600,root,root) %{_sysconfdir}/corvus/config.toml
+%dir %attr(0700,root,root) %{_sharedstatedir}/corvus-agent
+%{_unitdir}/corvus-agent.service
+%{_unitdir}/corvus-agent.timer
+
+%changelog
+* Mon Dec 14 2026 Corvus Maintainers <security@corvus.local> - 0.1.0-1
+- Initial release of corvus-agent for RHEL 9/10 and Fedora
