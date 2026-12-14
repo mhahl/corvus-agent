@@ -118,7 +118,7 @@ jobs:
             pkg update -f
             pkg install -y python3
             PY_FLAVOR=$(python3 -c 'import sys; print(f"py{sys.version_info.major}{sys.version_info.minor}")')
-            pkg install -y "${PY_FLAVOR}-pip" "${PY_FLAVOR}-setuptools"
+            pkg install -y "${PY_FLAVOR}-pip" "${PY_FLAVOR}-setuptools" "${PY_FLAVOR}-wheel"
           run: |
             set -eu
             export IGNORE_OSVERSION=yes
