@@ -76,8 +76,10 @@ jobs:
         run: |
           if [ "${{ matrix.label }}" = "el9" ]; then
             dnf install -y epel-release || true
+            dnf install -y rpm-build python3-devel python3-setuptools systemd-rpm-macros tar gzip openssh shadow-utils
+          else
+            dnf install -y rpm-build python3-devel python3-pip python3-setuptools python3-wheel systemd-rpm-macros tar gzip openssh shadow-utils
           fi
-          dnf install -y rpm-build python3-devel python3-pip python3-setuptools python3-wheel systemd-rpm-macros tar gzip openssh shadow-utils
 
       - name: Build noarch & source RPMs
         run: |

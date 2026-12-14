@@ -13,7 +13,9 @@ BuildArch:      noarch
 BuildRequires:  python3-devel
 BuildRequires:  python3-pip
 BuildRequires:  python3-setuptools
+%if !(0%{?rhel} && 0%{?rhel} < 10)
 BuildRequires:  python3-wheel
+%endif
 BuildRequires:  systemd-rpm-macros
 
 Requires:       python3
@@ -47,10 +49,18 @@ EOF
 %endif
 
 %build
+%if 0%{?rhel} && 0%{?rhel} < 10
+%{__python3} setup.py build
+%else
 %{__python3} -m pip wheel --no-deps --no-build-isolation --wheel-dir dist .
+%endif
 
 %install
+%if 0%{?rhel} && 0%{?rhel} < 10
+%{__python3} setup.py install --single-version-externally-managed --root=%{buildroot} --prefix=%{_prefix} --record=INSTALLED_FILES
+%else
 %{__python3} -m pip install --no-deps --no-index --find-links dist --root=%{buildroot} --prefix=%{_prefix} corvus-agent
+%endif
 
 install -d -m 0750 %{buildroot}%{_sysconfdir}/corvus
 install -m 0600 packaging/config.toml.example %{buildroot}%{_sysconfdir}/corvus/config.toml
@@ -75,7 +85,11 @@ install -m 0644 packaging/systemd/corvus-agent.timer %{buildroot}%{_unitdir}/cor
 %doc README.md packaging/config.toml.example
 %{_bindir}/corvus-agent
 %{python3_sitelib}/corvus_agent/
+%if 0%{?rhel} && 0%{?rhel} < 10
+%{python3_sitelib}/corvus_agent-*.egg-info/
+%else
 %{python3_sitelib}/corvus_agent-*.dist-info/
+%endif
 %dir %attr(0750,root,root) %{_sysconfdir}/corvus
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/corvus/config.toml
 %dir %attr(0700,root,root) %{_sharedstatedir}/corvus-agent
