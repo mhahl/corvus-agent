@@ -19,6 +19,7 @@ else:  # pragma: no cover
 DEFAULT_CONFIG_PATH = "/etc/corvus/config.toml"
 FREEBSD_CONFIG_PATH = "/usr/local/etc/corvus/config.toml"
 _USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}\$?$")
+_CORVUS_NODE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _VALID_KEY_TYPES = frozenset({"ed25519", "rsa", "ecdsa"})
 _VALID_MODES = frozenset({"push", "pull"})
 _VALID_AUTH_KEYS_MODES = frozenset({"managed", "exclusive"})
@@ -36,7 +37,10 @@ class CorvusConnectionConfig:
     ca_file: str | None = None
     verify_tls: bool = True
     timeout_seconds: int = 15
-    base_path: str = "/hosts/{short_hostname}"
+    base_path: str = "/servers/{fqdn}"
+    password_secret_template: str = "{base_path}/{username}/password"
+    ssh_secret_template: str = "{base_path}/{username}/ssh"
+    fqdn: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,13 +94,30 @@ class AgentConfig:
     accounts: tuple[AccountConfig, ...]
     host_vars: dict[str, str] = field(default_factory=dict)
 
+    def resolve_base_path(self) -> str:
+        return _normalize_vault_path(interpolate_template(self.corvus.base_path, self.host_vars)).rstrip("/")
+
     def resolve_password_path(self, account: AccountConfig) -> str:
-        template = account.password_secret_path or f"{self.corvus.base_path.rstrip('/')}/{{username}}-password"
-        return _normalize_vault_path(interpolate_template(template, self.host_vars, username=account.username))
+        template = account.password_secret_path or self.corvus.password_secret_template
+        return _normalize_vault_path(
+            interpolate_template(
+                template,
+                self.host_vars,
+                username=account.username,
+                base_path=self.resolve_base_path(),
+            )
+        )
 
     def resolve_ssh_path(self, account: AccountConfig) -> str:
-        template = account.ssh_secret_path or f"{self.corvus.base_path.rstrip('/')}/{{username}}-ssh"
-        return _normalize_vault_path(interpolate_template(template, self.host_vars, username=account.username))
+        template = account.ssh_secret_path or self.corvus.ssh_secret_template
+        return _normalize_vault_path(
+            interpolate_template(
+                template,
+                self.host_vars,
+                username=account.username,
+                base_path=self.resolve_base_path(),
+            )
+        )
 
 
 def resolve_default_config_path(explicit_path: str | Path | None = None) -> Path:
@@ -112,23 +133,41 @@ def resolve_default_config_path(explicit_path: str | Path | None = None) -> Path
     return primary
 
 
-def get_host_template_vars() -> dict[str, str]:
-    hostname = socket.gethostname().strip() or "localhost"
-    fqdn = socket.getfqdn().strip() or hostname
-    short_hostname = hostname.split(".", 1)[0]
+def get_host_template_vars(*, fqdn_override: str = "") -> dict[str, str]:
+    raw_hostname = (socket.gethostname() or "localhost").strip().rstrip(".").lower() or "localhost"
+    if fqdn_override.strip():
+        fqdn = fqdn_override.strip().rstrip(".").lower()
+        hostname = fqdn
+        short_hostname = fqdn.split(".", 1)[0]
+    else:
+        raw_fqdn = (socket.getfqdn() or raw_hostname).strip().rstrip(".").lower() or raw_hostname
+        fqdn = raw_fqdn
+        hostname = raw_hostname
+        short_hostname = raw_hostname.split(".", 1)[0]
+    os_name = "freebsd" if sys.platform.startswith("freebsd") else "linux"
     return {
         "hostname": hostname,
         "short_hostname": short_hostname,
         "fqdn": fqdn,
+        "os": os_name,
     }
 
 
-def interpolate_template(template: str, host_vars: dict[str, str], *, username: str = "", timestamp: str = "") -> str:
+def interpolate_template(
+    template: str,
+    host_vars: dict[str, str],
+    *,
+    username: str = "",
+    timestamp: str = "",
+    base_path: str = "",
+) -> str:
     values = dict(host_vars)
     if username:
         values["username"] = username
     if timestamp:
         values["timestamp"] = timestamp
+    if base_path:
+        values["base_path"] = base_path.rstrip("/")
     try:
         return template.format(**values)
     except KeyError as exc:
@@ -136,10 +175,15 @@ def interpolate_template(template: str, host_vars: dict[str, str], *, username: 
 
 
 def _normalize_vault_path(raw: str) -> str:
-    cleaned = "/" + "/".join(seg for seg in raw.strip().split("/") if seg)
-    if cleaned == "/":
+    segments = [seg for seg in raw.strip().split("/") if seg]
+    if not segments:
         raise ConfigError("Vault secret path cannot be '/'")
-    return cleaned
+    for seg in segments:
+        if not _CORVUS_NODE_NAME_RE.match(seg):
+            raise ConfigError(
+                f"Invalid Corvus path segment '{seg}' in '{raw}'; must match ^[A-Za-z0-9][A-Za-z0-9._-]{{0,127}}$"
+            )
+    return "/" + "/".join(segments)
 
 
 def _check_secure_file_permissions(path: Path, *, label: str) -> None:
@@ -258,8 +302,19 @@ def load_config(path: str | Path | None = None) -> AgentConfig:
         base_path=_as_str(
             corvus_raw.get("base_path"),
             field_name="corvus.base_path",
-            default="/hosts/{short_hostname}",
+            default="/servers/{fqdn}",
         ),
+        password_secret_template=_as_str(
+            corvus_raw.get("password_secret_template"),
+            field_name="corvus.password_secret_template",
+            default="{base_path}/{username}/password",
+        ),
+        ssh_secret_template=_as_str(
+            corvus_raw.get("ssh_secret_template"),
+            field_name="corvus.ssh_secret_template",
+            default="{base_path}/{username}/ssh",
+        ),
+        fqdn=_as_str(corvus_raw.get("fqdn"), field_name="corvus.fqdn"),
     )
 
     interval_hours = _as_int(
@@ -392,15 +447,21 @@ def load_config(path: str | Path | None = None) -> AgentConfig:
             )
         )
 
-    return AgentConfig(
+    cfg = AgentConfig(
         config_path=cfg_path,
         corvus=corvus_cfg,
         rotation=rotation_cfg,
         password_policy=pw_cfg,
         ssh_policy=ssh_cfg,
         accounts=tuple(accounts),
-        host_vars=get_host_template_vars(),
+        host_vars=get_host_template_vars(fqdn_override=corvus_cfg.fqdn),
     )
+    for acc in cfg.accounts:
+        if acc.rotate_password:
+            cfg.resolve_password_path(acc)
+        if acc.rotate_ssh_key:
+            cfg.resolve_ssh_path(acc)
+    return cfg
 
 
 def render_example_config(
@@ -418,7 +479,11 @@ token = "{token}"
 ca_file = ""
 verify_tls = true
 timeout_seconds = 15
-base_path = "/hosts/{{short_hostname}}"
+base_path = "/servers/{{fqdn}}"
+# Optional global overrides:
+# fqdn = "web01.prod.example.com"
+# password_secret_template = "{{base_path}}/{{username}}/password"
+# ssh_secret_template = "{{base_path}}/{{username}}/ssh"
 
 [rotation]
 interval_hours = 168
