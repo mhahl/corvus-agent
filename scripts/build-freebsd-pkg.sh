@@ -42,15 +42,22 @@ licenses: ["MIT"]
 deps: {
   ${PY_PKG_VER}: { origin: "lang/${PY_PKG_VER}" }
 }
+scripts: {
+  post-install: <<EOD
+if [ ! -f /etc/corvus/config.toml ]; then
+  install -m 0600 -o root -g wheel /etc/corvus/config.toml.sample /etc/corvus/config.toml
+fi
+EOD
+}
 EOF
 
-# Generate plist with @sample and directory modes
+# Generate plist with directory modes
 PLIST="$(mktemp)"
 trap 'rm -rf "${STAGEDIR}" "${PLIST}"' EXIT
 (
   cd "${STAGEDIR}"
   find usr/local -type f -o -type l | sort | sed 's|^|/|'
-  echo "@sample(root,wheel,0600) /etc/corvus/config.toml.sample"
+  echo "@(root,wheel,0600) /etc/corvus/config.toml.sample"
   echo "@dir(root,wheel,0750) /etc/corvus"
   echo "@dir(root,wheel,0700) /var/lib/corvus-agent"
 ) > "${PLIST}"
