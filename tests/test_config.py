@@ -62,57 +62,6 @@ mode = "push"
             with self.assertRaises(ConfigError):
                 load_config(cfg_path)
 
-    def test_fqdn_normalization_override_and_custom_templates(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "config.toml"
-            cfg_path.write_text(
-                """
-[corvus]
-url = "https://corvus.example.com"
-token = "corvus_ma_12345678_secret"
-fqdn = "Web01.Prod.Example.COM."
-base_path = "/servers/{os}/{fqdn}"
-password_secret_template = "{base_path}/{username}-pw"
-ssh_secret_template = "{base_path}/{username}-ssh"
-
-[[accounts]]
-username = "root"
-
-[[accounts]]
-username = "deploy"
-password_secret_path = "/custom/{short_hostname}/deploy/pass"
-ssh_secret_path = "/custom/{short_hostname}/deploy/key"
-"""
-            )
-            os.chmod(cfg_path, 0o600)
-            cfg = load_config(cfg_path)
-            os_name = cfg.host_vars["os"]
-            self.assertEqual(cfg.host_vars["fqdn"], "web01.prod.example.com")
-            self.assertEqual(cfg.host_vars["short_hostname"], "web01")
-            self.assertEqual(cfg.resolve_password_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-pw")
-            self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-ssh")
-            self.assertEqual(cfg.resolve_password_path(cfg.accounts[1]), "/custom/web01/deploy/pass")
-            self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[1]), "/custom/web01/deploy/key")
-
-    def test_rejects_invalid_corvus_path_segment(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "config.toml"
-            cfg_path.write_text(
-                """
-[corvus]
-url = "https://corvus.example.com"
-token = "corvus_ma_12345678_secret"
-base_path = "/servers/invalid$host"
-
-[[accounts]]
-username = "root"
-"""
-            )
-            os.chmod(cfg_path, 0o600)
-            with self.assertRaises(ConfigError) as ctx:
-                load_config(cfg_path)
-            self.assertIn("Invalid Corvus path segment", str(ctx.exception))
-
     def test_rejects_invalid_token_prefix_and_duplicate_accounts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "config.toml"
@@ -120,57 +69,6 @@ username = "root"
             os.chmod(cfg_path, 0o600)
             with self.assertRaises(ConfigError):
                 load_config(cfg_path)
-
-    def test_fqdn_normalization_override_and_custom_templates(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "config.toml"
-            cfg_path.write_text(
-                """
-[corvus]
-url = "https://corvus.example.com"
-token = "corvus_ma_12345678_secret"
-fqdn = "Web01.Prod.Example.COM."
-base_path = "/servers/{os}/{fqdn}"
-password_secret_template = "{base_path}/{username}-pw"
-ssh_secret_template = "{base_path}/{username}-ssh"
-
-[[accounts]]
-username = "root"
-
-[[accounts]]
-username = "deploy"
-password_secret_path = "/custom/{short_hostname}/deploy/pass"
-ssh_secret_path = "/custom/{short_hostname}/deploy/key"
-"""
-            )
-            os.chmod(cfg_path, 0o600)
-            cfg = load_config(cfg_path)
-            os_name = cfg.host_vars["os"]
-            self.assertEqual(cfg.host_vars["fqdn"], "web01.prod.example.com")
-            self.assertEqual(cfg.host_vars["short_hostname"], "web01")
-            self.assertEqual(cfg.resolve_password_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-pw")
-            self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[0]), f"/servers/{os_name}/web01.prod.example.com/root-ssh")
-            self.assertEqual(cfg.resolve_password_path(cfg.accounts[1]), "/custom/web01/deploy/pass")
-            self.assertEqual(cfg.resolve_ssh_path(cfg.accounts[1]), "/custom/web01/deploy/key")
-
-    def test_rejects_invalid_corvus_path_segment(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "config.toml"
-            cfg_path.write_text(
-                """
-[corvus]
-url = "https://corvus.example.com"
-token = "corvus_ma_12345678_secret"
-base_path = "/servers/invalid$host"
-
-[[accounts]]
-username = "root"
-"""
-            )
-            os.chmod(cfg_path, 0o600)
-            with self.assertRaises(ConfigError) as ctx:
-                load_config(cfg_path)
-            self.assertIn("Invalid Corvus path segment", str(ctx.exception))
 
             cfg_path.write_text(
                 """

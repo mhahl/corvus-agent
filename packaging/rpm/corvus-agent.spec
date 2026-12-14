@@ -13,6 +13,7 @@ BuildArch:      noarch
 BuildRequires:  python3-devel
 BuildRequires:  python3-pip
 BuildRequires:  python3-setuptools
+BuildRequires:  python3-wheel
 BuildRequires:  systemd-rpm-macros
 
 Requires:       python3
@@ -30,6 +31,20 @@ Corvus secrets vault via MachineAccount or Personal Access Tokens.
 
 %prep
 %autosetup -n %{name}-%{version}
+%if 0%{?rhel} && 0%{?rhel} < 10
+rm -f pyproject.toml
+cat > setup.py << 'EOF'
+from setuptools import find_packages, setup
+
+setup(
+    name="corvus-agent",
+    version="%{version}",
+    packages=find_packages(where="src"),
+    package_dir={"": "src"},
+    entry_points={"console_scripts": ["corvus-agent=corvus_agent.cli:main"]},
+)
+EOF
+%endif
 
 %build
 %{__python3} -m pip wheel --no-deps --no-build-isolation --wheel-dir dist .
