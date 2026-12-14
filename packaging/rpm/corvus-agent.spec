@@ -6,13 +6,13 @@ Release:        1%{?dist}
 Summary:        Security-hardened host credential rotation agent for Corvus
 
 License:        MIT
-URL:            https://github.com/corvus/corvus-agent
+URL:            https://github.com/mhahl/corvus-agent
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 
 BuildRequires:  python3-devel
+BuildRequires:  python3-pip
 BuildRequires:  python3-setuptools
-BuildRequires:  pyproject-rpm-macros
 BuildRequires:  systemd-rpm-macros
 
 Requires:       python3
@@ -32,11 +32,10 @@ Corvus secrets vault via MachineAccount or Personal Access Tokens.
 %autosetup -n %{name}-%{version}
 
 %build
-%pyproject_wheel
+%{__python3} -m pip wheel --no-deps --no-build-isolation --wheel-dir dist .
 
 %install
-%pyproject_install
-%pyproject_save_files corvus_agent
+%{__python3} -m pip install --no-deps --no-index --find-links dist --root=%{buildroot} --prefix=%{_prefix} corvus-agent
 
 install -d -m 0750 %{buildroot}%{_sysconfdir}/corvus
 install -m 0600 packaging/config.toml.example %{buildroot}%{_sysconfdir}/corvus/config.toml
@@ -56,10 +55,12 @@ install -m 0644 packaging/systemd/corvus-agent.timer %{buildroot}%{_unitdir}/cor
 %postun
 %systemd_postun_with_restart corvus-agent.timer
 
-%files -f %{pyproject_files}
+%files
 %license LICENSE
 %doc README.md packaging/config.toml.example
 %{_bindir}/corvus-agent
+%{python3_sitelib}/corvus_agent/
+%{python3_sitelib}/corvus_agent-*.dist-info/
 %dir %attr(0750,root,root) %{_sysconfdir}/corvus
 %config(noreplace) %attr(0600,root,root) %{_sysconfdir}/corvus/config.toml
 %dir %attr(0700,root,root) %{_sharedstatedir}/corvus-agent

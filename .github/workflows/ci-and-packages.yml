@@ -16,8 +16,9 @@ jobs:
     name: Test & Build Pip/Tarball (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
@@ -57,6 +58,7 @@ jobs:
     name: Build & Smoke-Test RPM (${{ matrix.label }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - label: el9
@@ -72,7 +74,10 @@ jobs:
 
       - name: Install RPM build toolchain
         run: |
-          dnf install -y rpm-build python3-devel python3-setuptools pyproject-rpm-macros systemd-rpm-macros tar gzip openssh shadow-utils
+          if [ "${{ matrix.label }}" = "el9" ]; then
+            dnf install -y epel-release || true
+          fi
+          dnf install -y rpm-build python3-devel python3-pip python3-setuptools systemd-rpm-macros tar gzip openssh shadow-utils
 
       - name: Build noarch & source RPMs
         run: |
@@ -107,11 +112,13 @@ jobs:
           release: "14.2"
           usesh: true
           prepare: |
+            export IGNORE_OSVERSION=yes
             pkg update -f
             pkg install -y python311 py311-pip py311-setuptools py311-pytest
             ln -sf /usr/local/bin/python3.11 /usr/local/bin/python3
           run: |
             set -eu
+            export IGNORE_OSVERSION=yes
             VERSION="${GITHUB_REF_NAME#v}"
             if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then VERSION="0.1.0"; fi
             PYTHONPATH=src python3 -m pytest -v
