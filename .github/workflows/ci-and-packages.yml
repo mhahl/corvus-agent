@@ -116,15 +116,16 @@ jobs:
           prepare: |
             export IGNORE_OSVERSION=yes
             pkg update -f
-            pkg install -y python311 py311-pip py311-setuptools py311-pytest
-            ln -sf /usr/local/bin/python3.11 /usr/local/bin/python3
+            pkg install -y python3
+            PY_FLAVOR=$(python3 -c 'import sys; print(f"py{sys.version_info.major}{sys.version_info.minor}")')
+            pkg install -y "${PY_FLAVOR}-pip" "${PY_FLAVOR}-setuptools"
           run: |
             set -eu
             export IGNORE_OSVERSION=yes
             VERSION="${GITHUB_REF_NAME#v}"
             if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then VERSION="0.1.0"; fi
-            PYTHONPATH=src python3 -m pytest -v
-            PYTHON_BIN=/usr/local/bin/python3.11 ./scripts/build-freebsd-pkg.sh "${VERSION}" dist/freebsd
+            PYTHONPATH=src python3 -m unittest discover -s tests -v
+            PYTHON_BIN=/usr/local/bin/python3 ./scripts/build-freebsd-pkg.sh "${VERSION}" dist/freebsd
             pkg add -f dist/freebsd/corvus-agent-*.pkg
             /usr/local/bin/corvus-agent --version
             test -x /usr/local/etc/rc.d/corvus_agent
